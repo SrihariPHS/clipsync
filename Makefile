@@ -33,3 +33,14 @@ uninstall:
 
 clean:
 	rm -rf .build build
+
+.PHONY: daemon daemon-test daemon-all
+daemon:
+	mkdir -p build
+	cd daemon && go build -trimpath -o ../build/clipsync .
+
+daemon-test:
+	cd daemon && go test -race ./... && go vet ./...
+
+daemon-all:
+	./scripts/build-daemon.sh

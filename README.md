@@ -2,7 +2,13 @@
 
 <img src="docs/icon.png" alt="ClipSync icon" width="92" align="right">
 
-Copy on one Mac. Paste on another. Directly over your local network.
+Copy text or images on macOS, Linux or Windows. Paste on another paired desktop.
+
+**[Set up cross-device sync](docs/cross-device.md)** with the Go service in `daemon/`. Use a trusted hub over Tailscale, LAN or a TCP domain. Pair by one-time code and control devices and content types from the CLI. Build with `make daemon`.
+
+## Original Mac menu bar app
+
+The rest of this page covers the separate Swift app and its original LAN protocol. Keep it off when using the cross-device service to avoid sharing a clipboard through both protocols.
 
 ClipSync is a small menu bar app that keeps your clipboard in sync between Macs on the same Wi-Fi. No accounts, no cloud, no server. It finds your other Macs with Bonjour and exchanges clips over a direct TCP connection.
 
