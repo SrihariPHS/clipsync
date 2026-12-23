@@ -22,3 +22,21 @@ jobs:
 
       - name: Loopback self-test
         run: build/ClipSync.app/Contents/MacOS/ClipSync --self-test
+
+  daemon:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: daemon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: daemon/go.mod
+          cache-dependency-path: daemon/go.sum
+      - run: go vet ./...
+      - run: go test -timeout 5m ./...

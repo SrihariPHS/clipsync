@@ -23,7 +23,8 @@ func must(t testing.TB, e error) {
 func testHub(t testing.TB, s store) *hub {
 	c, e := s.load()
 	must(t, e)
-	h := &hub{store: s, cfg: c, links: map[string]*link{}, apply: make(chan wire.Clip, 1), changed: make(chan struct{}, 1)}
+	h := newHub(s, c)
+	h.apply = make(chan wire.Clip, 1)
 	t.Cleanup(func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
