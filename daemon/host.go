@@ -101,7 +101,7 @@ func (a *hostApp) engine() {
 	}
 	h := newHub(a.s, c)
 	h.notify = a.notify
-	h.maxDelay = 30 * time.Second
+	h.maxDelay = 2 * time.Minute // the app says "wake" when it is worth trying sooner
 	h.apply = make(chan wire.Clip, 1)
 	h.paired = func(id, name, kind string) {
 		a.o.emit(map[string]any{"event": "paired", "id": id, "name": name, "kind": kind})

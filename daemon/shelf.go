@@ -56,6 +56,7 @@ type shelf struct {
 	changed func(list bool) // never blocks. list is false when only progress moved
 	told    time.Time
 	saveMu  sync.Mutex
+	closed  bool
 }
 
 // fetch is one file on its way here from one peer.
@@ -404,6 +405,9 @@ func (sh *shelf) merge(in []wire.ShelfItem) bool {
 func (sh *shelf) begin(from any, theirs map[string]bool) (id string, offset int64, ok bool) {
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
+	if sh.closed {
+		return "", 0, false
+	}
 	for _, f := range sh.fetches {
 		if f.from == from {
 			return "", 0, false // one at a time from each
@@ -503,6 +507,19 @@ func (sh *shelf) receive(from any, id string, offset int64, data []byte) (done b
 	sh.touched()
 	sh.mu.Unlock()
 	return true
+}
+
+// close lets go of every file on its way here, so the folder can be cleared. What arrived is kept.
+func (sh *shelf) close() {
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	sh.closed = true
+	for id, f := range sh.fetches {
+		if !f.checking {
+			f.f.Close()
+			delete(sh.fetches, id)
+		}
+	}
 }
 
 // left forgets what was coming from a peer that went away. What arrived is kept, to carry on from.

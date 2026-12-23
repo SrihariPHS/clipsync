@@ -17,6 +17,7 @@ func testShelf(t testing.TB) *shelf {
 	t.Helper()
 	sh, e := openShelf(store(t.TempDir()), func(bool) {})
 	must(t, e)
+	t.Cleanup(sh.close)
 	return sh
 }
 func file(t testing.TB, name string, body []byte) string {
@@ -33,6 +34,7 @@ func sharing(t testing.TB, h *hub) *hub {
 	sh, e := openShelf(h.store, h.shelfChanged)
 	must(t, e)
 	h.shelf = sh
+	t.Cleanup(sh.close)
 	must(t, h.store.edit(false, func(c *config) error { c.Shelf = true; return nil }))
 	h.mu.Lock()
 	h.cfg.Shelf = true

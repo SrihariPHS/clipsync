@@ -286,6 +286,9 @@ func (h *hub) stop() {
 		l.conn.Close()
 	}
 	h.mu.Unlock()
+	if h.shelf != nil {
+		h.shelf.close()
+	}
 	if ps := h.ps.Swap(nil); ps != nil {
 		ps.close()
 	}
