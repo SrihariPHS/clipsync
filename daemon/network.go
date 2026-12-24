@@ -154,11 +154,12 @@ func dial(ctx context.Context, c config, host string, key []byte) (*secure.Resul
 }
 
 type link struct {
-	id    string
-	conn  *secure.Conn
-	queue chan []byte
-	done  chan struct{}
-	shelf *shelfPeer
+	id     string
+	conn   *secure.Conn
+	queue  chan []byte
+	done   chan struct{}
+	shelf  *shelfPeer
+	recent bool // takes what it missed; set under the hub's lock
 }
 
 func (l *link) write() {
@@ -192,6 +193,9 @@ func (h *hub) session(ctx context.Context, r *secure.Result, host string) {
 		h.reload() // paired a moment ago by another process
 	}
 	h.mu.Lock()
+	if !known {
+		h.meet(l.id)
+	}
 	if ctx.Err() != nil || !h.cfg.active(l.id) || h.cfg.Host != host {
 		h.mu.Unlock()
 		return
@@ -228,6 +232,19 @@ func (h *hub) session(ctx context.Context, r *secure.Result, host string) {
 			if !l.shelf.handle(env) {
 				return
 			}
+			if env.Kind == wire.Hello && env.Recent {
+				h.mu.Lock()
+				first := !l.recent
+				l.recent = true
+				h.mu.Unlock()
+				if first {
+					go h.catchUp(l)
+				}
+			}
+			continue
+		}
+		if env.Kind == wire.History {
+			h.caughtUp(l, env.Clips)
 			continue
 		}
 		if env.Kind != wire.ClipMsg || env.Clip == nil || !validClip(*env.Clip) {
@@ -260,6 +277,9 @@ func (h *hub) listen(ctx context.Context, ln net.Listener) error {
 	}
 }
 func (h *hub) justPaired(r *secure.Result) {
+	h.mu.Lock()
+	h.meet(r.RemoteID)
+	h.mu.Unlock()
 	if h.paired != nil {
 		h.paired(r.RemoteID, r.Remote.Name, "computer")
 	}

@@ -32,7 +32,7 @@ func newShelfPeer(h *hub, l *link) *shelfPeer {
 
 // hello greets the other side: that we keep a shelf, and where else a hub can be found.
 func (p *shelfPeer) hello() bool {
-	env := wire.Envelope{Kind: wire.Hello, Version: 2, Addrs: hubAddresses(p.h.listening())}
+	env := wire.Envelope{Kind: wire.Hello, Version: 2, Recent: true, Addrs: hubAddresses(p.h.listening())}
 	if p.sh != nil && p.shares() {
 		note := wire.ShelfReady
 		env.Note = &note

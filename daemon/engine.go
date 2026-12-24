@@ -41,6 +41,11 @@ type hub struct {
 	psMu     sync.Mutex
 	psWant   string
 	askMu    sync.Mutex
+	recent   []wire.Clip                             // newest first
+	since    map[string]time.Time                    // when each was added, if that was since this started
+	missed   func(clips []wire.Clip, now *wire.Clip) // caught up on; now is the one still worth having on the clipboard
+	waiting  func(found)                             // another computer has a code on show
+	offered  map[string]time.Time                    // when each was last mentioned; only the one loop touches it
 }
 
 func newHub(s store, c config) *hub {
@@ -139,11 +144,12 @@ func (h *hub) route(src *link, c wire.Clip) {
 		if h.links[src.id] != src || !h.cfg.Devices[src.id].allows(c.Kind) {
 			return
 		}
-		c.OriginID, c.OriginName = src.id, h.cfg.Devices[src.id].Name
+		c.OriginID, c.OriginName = h.origin(src, c)
 		if h.apply != nil {
 			latest(h.apply, c)
 		}
 	}
+	h.remember(c)
 	h.forward(src, c)
 	if ps := h.ps.Load(); ps != nil {
 		ps.offer(c)
@@ -162,6 +168,7 @@ func (h *hub) fromPhone(id string, c wire.Clip) bool {
 	if h.apply != nil {
 		latest(h.apply, c)
 	}
+	h.remember(c)
 	h.forward(nil, c)
 	if ps := h.ps.Load(); ps != nil {
 		ps.offer(c)

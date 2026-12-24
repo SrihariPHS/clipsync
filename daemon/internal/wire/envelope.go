@@ -57,6 +57,8 @@ type Envelope struct {
 	Note       *string   `json:"note,omitempty"`
 	Addrs      []string  `json:"addrs,omitempty"`
 	Shelf      *ShelfMsg `json:"shelf,omitempty"`
+	// On a hello: this peer takes a history of what it missed. One that doesn't say so would hang up on it.
+	Recent bool `json:"recent,omitempty"`
 }
 
 // ShelfItem is one file on the shelf. Nothing but Gone ever changes, so two

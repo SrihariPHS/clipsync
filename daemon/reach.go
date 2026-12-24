@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -231,6 +230,9 @@ func (h *hub) answerNearby(ctx context.Context, listen string) {
 		if e != nil {
 			return
 		}
+		if h.heardWaiting(buf[:n], from) {
+			continue
+		}
 		// Asking has to cost at least as much as the answer, so this can't be used to flood anyone.
 		if !allowedRemote(from) || n < 512 || !strings.HasPrefix(string(buf[:n]), askNearby) {
 			continue
@@ -255,35 +257,9 @@ func nearby(ctx context.Context, port int, own string) []found {
 	defer pc.Close()
 	ask := make([]byte, 512)
 	copy(ask, askNearby)
-	var mu sync.Mutex
-	targets := []netip.Addr{netip.MustParseAddr("255.255.255.255"), netip.MustParseAddr("127.0.0.1")}
-	targets = append(targets, broadcasts()...)
-	send := func() {
-		mu.Lock()
-		defer mu.Unlock()
-		for _, ip := range targets {
-			pc.WriteTo(ask, net.UDPAddrFromAddrPort(netip.AddrPortFrom(ip, uint16(port))))
-		}
-	}
 	done, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	defer cancel()
-	go func() {
-		peers := tailPeers(done)
-		mu.Lock()
-		for _, p := range peers {
-			targets = append(targets, p.IP)
-		}
-		mu.Unlock()
-		// Twice, because one packet is easily lost.
-		for done.Err() == nil {
-			send()
-			select {
-			case <-done.Done():
-			case <-time.After(400 * time.Millisecond):
-			}
-		}
-	}()
-	send()
+	go callOut(done, pc, port, ask, 400*time.Millisecond)
 	end, _ := done.Deadline()
 	pc.SetReadDeadline(end)
 	best := map[string]found{}
@@ -315,6 +291,103 @@ func nearby(ctx context.Context, port int, own string) []found {
 		return strings.Compare(strings.ToLower(a.Name)+a.id, strings.ToLower(b.Name)+b.id)
 	})
 	return out
+}
+
+// callOut says something to everyone on this network and the tailnet, again and again until it is told to stop, because one
+// packet is easily lost.
+func callOut(ctx context.Context, pc net.PacketConn, port int, what []byte, every time.Duration) {
+	targets := append([]netip.Addr{netip.MustParseAddr("255.255.255.255"), netip.MustParseAddr("127.0.0.1")}, broadcasts()...)
+	peers := make(chan []tailPeer, 1)
+	go func() { peers <- tailPeers(ctx) }()
+	send := func(to []netip.Addr) {
+		for _, ip := range to {
+			pc.WriteTo(what, net.UDPAddrFromAddrPort(netip.AddrPortFrom(ip, uint16(port))))
+		}
+	}
+	send(targets)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case found := <-peers:
+			for _, p := range found {
+				targets = append(targets, p.IP)
+			}
+			send(targets)
+		case <-time.After(every):
+			send(targets)
+		}
+	}
+}
+
+// While a code is on show, the others are told, so the one you want to add can offer to connect. What they hear is only a
+// name and that a code is waiting: the code itself is read off this computer's screen by you.
+
+const sayWaiting = "clipsync/2 waiting "
+
+func (h *hub) announce(ctx context.Context, code string) {
+	c, e := h.store.load()
+	if e != nil || c.Listen == "" {
+		return
+	}
+	_, p, _ := net.SplitHostPort(c.Listen)
+	port, _ := strconv.Atoi(p)
+	pc, e := net.ListenPacket("udp4", ":0")
+	if e != nil {
+		return
+	}
+	defer pc.Close()
+	b, _ := json.Marshal(answer{2, c.Name, h.id()})
+	ctx, cancel := context.WithDeadline(ctx, c.Expires)
+	defer cancel()
+	go callOut(ctx, pc, port, append([]byte(sayWaiting), b...), 3*time.Second)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+			if c, e := h.store.load(); e != nil || c.Code != code {
+				return // used, or another is on show
+			}
+		}
+	}
+}
+
+// heardWaiting says whether a packet was one of those, and passes it on if this computer has nothing it would lose by joining.
+func (h *hub) heardWaiting(b []byte, from net.Addr) bool {
+	if len(b) > 512 || !strings.HasPrefix(string(b), sayWaiting) {
+		return false
+	}
+	var a answer
+	ip, ok := remoteIP(from)
+	if !ok || !allowedIP(ip) || json.Unmarshal(b[len(sayWaiting):], &a) != nil || a.ClipSync != 2 || a.ID == h.id() || len(a.ID) != 32 || hostName(a.Name) != nil {
+		return true
+	}
+	c, e := h.store.load()
+	if e != nil || h.waiting == nil || !c.Enabled || len(c.Devices) > 0 || len(c.Phones) > 0 {
+		return true
+	}
+	// Once each, not every few seconds, and never more than a few different ones.
+	now := time.Now()
+	for id, at := range h.offered {
+		if now.Sub(at) > 5*time.Minute {
+			delete(h.offered, id)
+		}
+	}
+	if _, told := h.offered[a.ID]; told || len(h.offered) >= 4 {
+		return true
+	}
+	if h.offered == nil {
+		h.offered = map[string]time.Time{}
+	}
+	h.offered[a.ID] = now
+	_, port, _ := net.SplitHostPort(c.Listen)
+	f := found{a.Name, net.JoinHostPort(ip.String(), port), "network", a.ID}
+	if isTailnet(ip) {
+		f.Via = "tailscale"
+	}
+	h.waiting(f)
+	return true
 }
 
 // broadcasts is the "everyone here" address of each network this computer is on.

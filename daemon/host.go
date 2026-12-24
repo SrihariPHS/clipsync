@@ -107,6 +107,10 @@ func (a *hostApp) engine() {
 		a.o.emit(map[string]any{"event": "paired", "id": id, "name": name, "kind": kind})
 		wake(a.changed)
 	}
+	h.missed = a.caughtUp
+	h.waiting = func(f found) {
+		a.o.emit(map[string]any{"event": "waiting", "name": f.Name, "address": f.Address, "via": f.Via})
+	}
 	ctx, cancel := context.WithCancel(a.ctx)
 	errs, e := h.start(ctx)
 	if e != nil {
@@ -140,13 +144,36 @@ func (a *hostApp) deliver(c wire.Clip) {
 	a.echoMu.Lock()
 	a.echo = c.Fingerprint()
 	a.echoMu.Unlock()
-	m := map[string]any{"event": "clip", "kind": c.Kind, "from": c.OriginName}
+	m := said(c)
+	m["event"] = "clip"
+	a.o.emit(m)
+}
+func said(c wire.Clip) map[string]any {
+	m := map[string]any{"kind": c.Kind, "from": c.OriginName}
 	if c.Kind == wire.KindText {
 		m["text"] = *c.Text
 	} else {
 		m["png"] = c.ImageData
 	}
-	a.o.emit(m)
+	return m
+}
+
+// caughtUp says what was copied elsewhere while this computer was away, oldest first, and which of them, if any, is
+// new enough to still be what you would want to paste.
+func (a *hostApp) caughtUp(clips []wire.Clip, now *wire.Clip) {
+	list := []map[string]any{}
+	for i := len(clips) - 1; i >= 0; i-- {
+		m := said(clips[i])
+		m["at"] = clips[i].CopiedAt
+		if now != nil && clips[i].ID == now.ID {
+			m["now"] = true
+			a.echoMu.Lock()
+			a.echo = now.Fingerprint()
+			a.echoMu.Unlock()
+		}
+		list = append(list, m)
+	}
+	a.o.emit(map[string]any{"event": "missed", "clips": list})
 }
 
 // echoed says whether a copy is the one just handed over, which is not a new copy.
@@ -381,6 +408,7 @@ func (a *hostApp) command(line []byte) {
 			}
 		}
 		a.o.emit(inv)
+		go a.h.announce(a.ctx, code)
 	case "phone":
 		if needs() {
 			edit(func(c *config) error { c.PhoneOn = m.On; return nil })
