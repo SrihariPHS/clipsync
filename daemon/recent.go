@@ -40,7 +40,7 @@ func (h *hub) catchUp(l *link) {
 	}
 	h.mu.Unlock()
 	if len(out) > 0 {
-		l.shelf.send(wire.Envelope{Kind: wire.History, Version: 2, Clips: out})
+		l.shelf.send(wire.Envelope{Kind: wire.History, Version: 2, SentAt: wire.Millis(time.Now()), Clips: out})
 	}
 }
 
@@ -56,18 +56,20 @@ func (h *hub) caughtUp(src *link, in []wire.Clip) {
 	for _, c := range h.recent {
 		known[c.ID] = true
 	}
-	var fresh []wire.Clip
+	var fresh, own []wire.Clip
 	for _, c := range in {
 		if len(fresh) >= recentClips || known[c.ID] || !validClip(c) || !h.cfg.allows(c.Kind) || !h.cfg.Devices[src.id].allows(c.Kind) || now.Sub(c.CopiedAt.Time()) > recentAge {
 			continue
 		}
 		known[c.ID] = true
-		if c.CopiedAt.Time().After(now) {
-			c.CopiedAt = wire.Millis(now) // its clock is ahead
+		if c.OriginID == h.id() {
+			own = append(own, c) // copied here before ClipSync was last opened, so nothing was missed
+			continue
 		}
 		c.OriginID, c.OriginName = h.origin(src, c)
 		fresh = append(fresh, c)
 	}
+	h.remember(own...)
 	if len(fresh) == 0 {
 		h.mu.Unlock()
 		return
@@ -96,6 +98,20 @@ func (h *hub) caughtUp(src *link, in []wire.Clip) {
 	if missed != nil {
 		missed(wire.Merge(nil, fresh, recentClips), newest)
 	}
+}
+
+// onThisClock moves the time a copy was made from the sender's clock to this computer's, so that which one is newest
+// doesn't depend on two clocks agreeing.
+func onThisClock(c wire.Clip, sent wire.Millis, now time.Time) wire.Clip {
+	at := c.CopiedAt.Time()
+	if sent.Time().UnixMilli() > 0 {
+		at = at.Add(now.Sub(sent.Time()))
+	}
+	if at.After(now) {
+		at = now
+	}
+	c.CopiedAt = wire.Millis(at)
+	return c
 }
 
 // origin is who a copy came from. A client takes its hub's word for it, since only the hub knows the others.

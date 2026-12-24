@@ -244,13 +244,17 @@ func (h *hub) session(ctx context.Context, r *secure.Result, host string) {
 			continue
 		}
 		if env.Kind == wire.History {
+			now := time.Now()
+			for i, c := range env.Clips {
+				env.Clips[i] = onThisClock(c, env.SentAt, now)
+			}
 			h.caughtUp(l, env.Clips)
 			continue
 		}
 		if env.Kind != wire.ClipMsg || env.Clip == nil || !validClip(*env.Clip) {
 			return
 		}
-		h.route(l, *env.Clip)
+		h.route(l, onThisClock(*env.Clip, env.SentAt, time.Now()))
 	}
 }
 func (h *hub) listen(ctx context.Context, ln net.Listener) error {

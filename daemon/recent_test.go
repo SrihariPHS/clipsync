@@ -83,9 +83,23 @@ func TestCatchUpKeepsToItself(t *testing.T) {
 	h.mu.Unlock()
 	old, bad, ahead := wire.NewText("days ago", "", ""), wire.NewText("bad\x00", "", ""), wire.NewText("from a fast clock", "", "")
 	old.CopiedAt, ahead.CopiedAt = wire.Millis(time.Now().Add(-48*time.Hour)), wire.Millis(time.Now().Add(time.Hour))
-	h.caughtUp(l, []wire.Clip{old, bad, ahead, before})
+	mine := wire.NewText("copied here", h.id(), "Hub")
+	ahead = onThisClock(ahead, wire.Millis{}, time.Now())
+	h.caughtUp(l, []wire.Clip{old, bad, ahead, before, mine})
 	if got := <-said; len(got) != 1 || *got[0].Text != "from a fast clock" || got[0].CopiedAt.Time().After(time.Now()) || got[0].OriginName != "New" {
 		t.Fatal(got)
+	}
+}
+
+// A copy keeps its age whatever the other computer's clock says.
+func TestOnThisClock(t *testing.T) {
+	now := time.Now()
+	for _, wrong := range []time.Duration{-3 * time.Hour, 0, 3 * time.Hour} {
+		c := wire.NewText("x", "", "")
+		c.CopiedAt = wire.Millis(now.Add(wrong - time.Minute))
+		if at := onThisClock(c, wire.Millis(now.Add(wrong)), now).CopiedAt.Time(); !at.Equal(now.Add(-time.Minute)) {
+			t.Fatal(wrong, now.Sub(at))
+		}
 	}
 }
 
