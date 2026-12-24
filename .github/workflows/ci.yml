@@ -20,9 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build
-        run: swift build
-
+      # Builds everything, the app included.
       - name: Test
         run: swift test
 
