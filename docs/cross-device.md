@@ -35,6 +35,61 @@ clipsync run
 - **Domain** uses a DNS name like `clips.example.net:43821` on clients. Bind the hub to the corresponding local interface. DNS must lead to an accessible TCP listener or a raw TCP forwarding rule. A website, HTTP reverse proxy or DNS record alone cannot forward ClipSync. Prefer private DNS or restricted ingress. ClipSync has no hosted relay, automatic NAT traversal or HTTP tunnel.
 - The port defaults to 43821. A custom port goes after the host, for example `[fd00::5]:44000`. To change the client route, use `clipsync endpoint clips.example.net:43821`. The existing hub key stays pinned. Keep the same profile on the hub.
 
+### At home and away
+
+A hub that listens on every address (`clipsync init Mini 0.0.0.0:43821`, which is what Nook does) can be reached on your network and over Tailscale at once. It tells each paired computer its addresses, and that computer tries them all when it reconnects, so a laptop carries on when it leaves the house. The hub's key stays pinned whichever address answers. Connections from the wider internet are closed before anything is read. A hub bound to one address you chose is left exactly as you set it.
+
+`clipsync nearby` lists computers that are showing an invite now, on this network or your tailnet. A hub answers only while an invite is waiting to be used.
+
+## The shelf
+
+The shelf is a short list of files every device sees. Put a file on it anywhere and it is copied to the others; take it off anywhere and the copies go. The original is never moved, changed or deleted.
+
+```sh
+clipsync shelf on                 # on each computer that should have it
+clipsync shelf add report.pdf photo.jpg
+clipsync shelf                    # what is on it; also --json
+clipsync shelf get report.pdf ~/Desktop
+clipsync shelf remove report.pdf
+clipsync set DEVICE_ID files off  # copies still pass to that device, files don't
+```
+
+It is off until you turn it on, and files pass only between devices that both have it on. Unlike copies, files wait for a device that is away and reach it when it is back. A transfer that is cut off carries on from where it stopped, and a file is shown only once its checksum matches. Files can be up to 1 GB, with 200 files and 5 GB in all. Received files are marked as coming from another computer, so macOS and Windows check them before opening. Something taken off can be put back for an hour on the computer that took it off.
+
+## Phones
+
+A phone has nothing to install. On the hub:
+
+```sh
+clipsync phone on
+clipsync phone invite             # a code to point the phone's camera at
+```
+
+Open the link and add the page to the home screen. It shows the latest copy, sends text and photos, and, with the shelf on, saves and adds files. The invite works once, for five minutes. If this computer has Tailscale there is a second code: with Tailscale on the phone too, that one works from anywhere. The page updates while it is open; a web page cannot watch a phone's clipboard by itself.
+
+The page is plain HTTP on port 43822, on your network and tailnet only. Everything it sends and receives is sealed with a key that is in the link after the `#`, which browsers never send. Someone who can alter traffic on your network could still serve a different page, so on a network you don't trust use the Tailscale link. `clipsync phone forget ID` ends a phone's access.
+
+## Inside another app
+
+`clipsync host` is for an app that watches the clipboard itself, such as Nook. It reads one JSON object a line on stdin and answers the same way on stdout; closing stdin ends it. Exit code 3 means another ClipSync is using the profile, and `--take-over` asks that one to quit.
+
+| Send `do` | With | Answer `event` |
+| --- | --- | --- |
+| `setup` | `name` | `status` |
+| `join` | `name`, `address`, `code`, `replace` | `joined`, `status` |
+| `invite` | | `invite`: `code`, `address`, `awayAddress`, `expires` |
+| `nearby` | | `nearby`: `computers` with `name`, `address`, `via` |
+| `phone` | `on` | `status` |
+| `phone-invite` | | `phone-invite`: `url`, `otherURL`, `awayURL`, `expires` |
+| `set` | `id` or `local`, `what` (`sync`, `text`, `image`, `files`), `on` | `status` |
+| `forget`, `reset` | `id` for `forget` | `status` |
+| `clip` | `text` or `png` (base64) | |
+| `shelf-add` | `paths` | `shelf`, or `shelf-problem`: `path`, `message` |
+| `shelf-remove`, `shelf-restore` | `id` | `shelf` |
+| `wake` | | tries the hub again now |
+
+It also sends `clip`, `paired`, `status` and `shelf` when they happen, and `error` with `do` and `message`. With `replace`, joining keeps the old pairings unless the new computer accepts the code.
+
 ## Controls for people and agents
 
 ```sh
@@ -48,7 +103,7 @@ clipsync set DEVICE_ID sync on
 clipsync forget DEVICE_ID
 ```
 
-Use the full ID from the JSON `devices` map. Set either kind to `on` or `off`. On the hub, local policy covers all traffic, including forwarding. A device policy applies in both directions on that link. For example, to exclude a work laptop from images, disable images for its ID on the hub. On a client, local controls limit what it sends and applies. Use the hub controls to prevent transmission to a client. A hub can revoke a device with `forget`. A revoked client needs a new profile and invite.
+Use the full ID from the JSON `devices` map. Set `sync`, `text`, `image` or `files` to `on` or `off`. On the hub, local policy covers all traffic, including forwarding. A device policy applies in both directions on that link. For example, to exclude a work laptop from images, disable images for its ID on the hub. On a client, local controls limit what it sends and applies. Use the hub controls to prevent transmission to a client. A hub can revoke a device with `forget`. A revoked client needs a new profile and invite.
 
 Settings reload every 200 ms. Affected links reconnect automatically when enabled. Allow for in-flight copies and up to five seconds of retry delay after a disconnect. Status reports the last observed connections, not delivery receipts. Offline copies are never queued for later delivery. Under load the newest waiting clip replaces older ones.
 
@@ -57,8 +112,8 @@ For automation, check `status` first. Never replace a configured profile to retr
 ## Privacy and limits
 
 - Each link uses Noise XX with a random pairing code, then Noise IK with pinned keys. Every paired device trusts the hub. A compromised hub can see and change clips. Use only devices you trust. Device names are labels, not proof of identity.
-- The daemon has no clipboard history. Keys and settings live in `ClipSync-v2` under the user config directory. Keep that directory private. `CLIPSYNC_DIR` selects a separate profile. Do not share a profile between machines.
-- Text up to 256 KiB and PNG up to 8 MiB and 24 megapixels. File lists and unsupported formats are skipped. The service checks platform sensitivity markers, but plain text secrets may be unmarked. Pause before copying secrets.
+- The daemon has no clipboard history. With phones on, the newest copy is held in memory for them, never on disk. Files on the shelf are kept as ordinary files in the profile until they are taken off. Keys and settings live in `ClipSync-v2` under the user config directory. Keep that directory private. `CLIPSYNC_DIR` selects a separate profile. Do not share a profile between machines.
+- Text up to 256 KiB and PNG up to 8 MiB and 24 megapixels. Copied file lists and unsupported formats are skipped; use the shelf for files. The service checks platform sensitivity markers, but plain text secrets may be unmarked. Pause before copying secrets.
 - Desktop backends use macOS pasteboard, Windows clipboard, Linux X11 or Wayland data-control. A Wayland session without data-control needs XWayland. If no clipboard is available, start from the desktop session or use relay mode on the hub.
 - v2 uses the existing clip schema inside encrypted sessions. The original Swift and Nook v1 transport remains separate. A v1 client cannot connect to this listener.
 

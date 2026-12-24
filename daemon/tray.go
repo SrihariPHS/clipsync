@@ -83,6 +83,7 @@ func menu(ctx context.Context, s store, stop context.CancelFunc) {
 	add("local", "sync", "Sync clipboard", nil)
 	add("local", "text", "Text", nil)
 	add("local", "image", "Images", nil)
+	add("local", "files", "Shared shelf", nil)
 	systray.AddSeparator()
 	devices := systray.AddMenuItem("Devices", "")
 	rows := map[string]*systray.MenuItem{}
@@ -128,6 +129,7 @@ func menu(ctx context.Context, s store, stop context.CancelFunc) {
 				add(id, "sync", "Sync device", row)
 				add(id, "text", "Text", row)
 				add(id, "image", "Images", row)
+				add(id, "files", "Files", row)
 			}
 			state := "Offline"
 			if slices.Contains(live.Online, id) {
@@ -148,6 +150,11 @@ func menu(ctx context.Context, s store, stop context.CancelFunc) {
 				on = p.Text
 			} else if t.kind == "image" {
 				on = p.Image
+			} else if t.kind == "files" {
+				on = !p.NoFiles
+				if t.id == "local" {
+					on = c.Shelf
+				}
 			}
 			if t.item.Checked() != on {
 				if on {

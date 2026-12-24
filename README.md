@@ -2,7 +2,7 @@
 
 <img src="docs/icon.png" alt="ClipSync icon" width="92" align="right">
 
-Copy text or images on macOS, Linux or Windows. Paste on another paired desktop.
+Copy on one computer, paste on another. macOS, Linux and Windows, with your phone through a page it opens. A shared shelf keeps files on all of them, at home and over Tailscale.
 
 **[Set up cross-device sync](docs/cross-device.md)** with the Go service in `daemon/`. Use a trusted hub over Tailscale, LAN or a TCP domain. Pair by one-time code and control devices and content types from the CLI. Build with `make daemon`.
 

@@ -11,11 +11,10 @@ import (
 	"golang.org/x/term"
 	"net"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -29,9 +28,17 @@ const usage = `ClipSync · private clipboard sync
   clipsync invite                   Issue one code for 5 minutes on the hub
   clipsync join NAME HOST[:PORT]    Read the code from stdin on another device
   clipsync status                   JSON settings and live connections
-  clipsync set local|ID sync|text|image on|off
+  clipsync set local|ID sync|text|image|files on|off
   clipsync endpoint HOST[:PORT]     Change the pinned hub's address
   clipsync forget ID                Revoke a device on the hub
+  clipsync shelf [--json]           Files every device sees
+  clipsync shelf on|off             Share the shelf from this computer (off to begin with)
+  clipsync shelf add FILE...        Put files on it; also get ID|NAME [FOLDER], remove ID|NAME
+  clipsync nearby                   Computers showing an invite, on this network or Tailscale
+  clipsync phone on|off [PORT]      Let phones on this network or Tailscale use the ClipSync page
+  clipsync phone invite             Link and QR code for one phone, good for 5 minutes
+  clipsync phone forget ID          Stop trusting a phone
+  clipsync host [--take-over]       Run for another app: JSON lines on stdin and stdout
 
 Use CLIPSYNC_DIR for an isolated profile. See docs/cross-device.md.`
 
@@ -51,22 +58,22 @@ func main() {
 	if e := os.MkdirAll(dir, 0700); e != nil {
 		fail(e)
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	if e := command(ctx, store(dir), os.Args[1:]); e != nil {
 		fail(e)
 	}
 }
-func fail(e error) { fmt.Fprintln(os.Stderr, "clipsync:", e); os.Exit(1) }
+func fail(e error) {
+	fmt.Fprintln(os.Stderr, "clipsync:", e)
+	if errors.Is(e, errBusy) {
+		os.Exit(3)
+	}
+	os.Exit(1)
+}
 func listenAddress(ctx context.Context, value string) (string, error) {
 	if value == "tailscale" {
-		path, err := exec.LookPath("tailscale")
-		if err != nil && runtime.GOOS == "darwin" {
-			path = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
-		}
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		raw, err := exec.CommandContext(ctx, path, "ip", "-4").Output()
+		raw, err := tailscale(ctx, "ip", "-4")
 		value = strings.TrimSpace(string(raw))
 		if err != nil || net.ParseIP(value).To4() == nil {
 			return "", errors.New("cannot read Tailscale IPv4 address; connect Tailscale or specify the IP directly")
@@ -87,6 +94,25 @@ func command(ctx context.Context, s store, a []string) error {
 		return run(ctx, s, n == 2)
 	case a[0] == "tray" && n == 1:
 		return desktop(ctx, s)
+	case a[0] == "host" && (n == 1 || n == 2 && a[1] == "--take-over"):
+		return host(ctx, s, n == 2, os.Stdin, os.Stdout)
+	case a[0] == "shelf":
+		return shelfCommand(s, a[1:], os.Stdout)
+	case a[0] == "phone" && n > 1:
+		return phoneCommand(ctx, s, a[1:], os.Stdout)
+	case a[0] == "nearby" && n == 1:
+		own := ""
+		if c, e := s.load(); e == nil {
+			own = secure.DeviceID(c.Public)
+		}
+		list := nearby(ctx, 43821, own)
+		for _, f := range list {
+			fmt.Printf("%s\t%s\t%s\n", f.Name, f.Address, f.Via)
+		}
+		if len(list) == 0 {
+			fmt.Println("No computer is showing an invite. On the main one, run clipsync invite.")
+		}
+		return nil
 	case a[0] == "mcp" && n == 1:
 		return serveModels(ctx, s)
 	case a[0] == "status" && n == 1:
@@ -96,8 +122,8 @@ func command(ctx context.Context, s store, a []string) error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(v)
 	case (a[0] == "init" && (n == 2 || n == 3)) || (a[0] == "join" && n == 3):
-		if strings.TrimSpace(a[1]) == "" || len(a[1]) > 60 || strings.ContainsAny(a[1], "\r\n\t") {
-			return errors.New("choose a short device name")
+		if e := hostName(a[1]); e != nil {
+			return e
 		}
 		return s.edit(true, func(c *config) error {
 			c.Name = a[1]
@@ -143,7 +169,7 @@ func command(ctx context.Context, s store, a []string) error {
 		})
 	case a[0] == "invite" && n == 1:
 		code := secure.NewPairingCode()
-		e := s.edit(false, func(c *config) error {
+		e := s.change(func(c *config) error {
 			if c.Listen == "" || !c.Enabled {
 				return errors.New("enable sync on the hub first")
 			}
@@ -156,31 +182,9 @@ func command(ctx context.Context, s store, a []string) error {
 		}
 		return e
 	case a[0] == "set" && n == 4:
-		return s.edit(false, func(c *config) error {
-			if a[1] == "local" {
-				if a[2] == "sync" && a[3] == "off" {
-					c.Code = ""
-				}
-				return c.set(a[2], a[3])
-			}
-			d, ok := c.Devices[a[1]]
-			if !ok {
-				return errors.New("unknown device ID")
-			}
-			if e := d.set(a[2], a[3]); e != nil {
-				return e
-			}
-			c.Devices[a[1]] = d
-			return nil
-		})
+		return s.change(func(c *config) error { return c.setDevice(a[1], a[2], a[3]) })
 	case a[0] == "forget" && n == 2:
-		return s.edit(false, func(c *config) error {
-			if _, ok := c.Devices[a[1]]; !ok || c.Listen == "" {
-				return errors.New("specify a paired device ID on the hub")
-			}
-			delete(c.Devices, a[1])
-			return nil
-		})
+		return s.change(func(c *config) error { return c.forget(a[1]) })
 	case a[0] == "listen" && n == 2:
 		addr, e := listenAddress(ctx, a[1])
 		if e != nil {
@@ -211,7 +215,7 @@ func command(ctx context.Context, s store, a []string) error {
 			if c.Host == "" || strings.HasPrefix(addr, ":") {
 				return errors.New("specify the hub hostname on a client")
 			}
-			c.Host = addr
+			c.Host, c.Hosts = addr, nil
 			return nil
 		})
 	}
@@ -227,6 +231,11 @@ func (s store) status() (map[string]any, error) {
 		d.Public = nil
 		c.Devices[id] = d
 	}
+	phones := map[string]phone{}
+	for id, p := range c.Phones {
+		p.Key = nil
+		phones[id] = p
+	}
 	lock := flock.New(s.path("run.lock"))
 	idle, e := lock.TryLock()
 	if e != nil {
@@ -240,5 +249,5 @@ func (s store) status() (map[string]any, error) {
 			return nil, e
 		}
 	}
-	return map[string]any{"name": c.Name, "id": secure.DeviceID(c.Public), "listen": c.Listen, "host": c.Host, "local": c.policy, "devices": c.Devices, "running": !idle, "live": live}, nil
+	return map[string]any{"name": c.Name, "id": secure.DeviceID(c.Public), "listen": c.Listen, "host": c.Host, "local": c.policy, "devices": c.Devices, "shelf": c.Shelf, "phone": map[string]any{"on": c.PhoneOn, "port": c.phonePort()}, "phones": phones, "running": !idle, "live": live}, nil
 }

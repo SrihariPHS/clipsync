@@ -34,7 +34,7 @@ func join(ctx context.Context, c *config, code string) error {
 	c.add(r)
 	return nil
 }
-func (s store) accept(raw net.Conn) (*secure.Result, error) {
+func (s store) accept(raw net.Conn, paired func(*secure.Result)) (*secure.Result, error) {
 	raw.SetReadDeadline(time.Now().Add(5 * time.Second))
 	var mode [1]byte
 	if _, e := io.ReadFull(raw, mode[:]); e != nil {
@@ -69,39 +69,97 @@ func (s store) accept(raw net.Conn) (*secure.Result, error) {
 		if e == nil {
 			raw.SetWriteDeadline(time.Now().Add(time.Second))
 			_, e = r.Conn.Write([]byte{1})
+			if e == nil && paired != nil {
+				paired(r)
+			}
 		}
 		return nil, e
 	}
 	return nil, errors.New("unknown connection")
 }
+
+// connect reaches the hub at whichever of its addresses answers first. Which one
+// it is doesn't matter for safety: only the hub has the pinned key.
 func connect(ctx context.Context, c config) (*secure.Result, error) {
 	for id, d := range c.Devices {
 		if !c.active(id) {
 			break
 		}
-		raw, e := dialer.DialContext(ctx, "tcp", c.Host)
-		if e != nil {
-			return nil, e
-		}
-		raw.SetWriteDeadline(time.Now().Add(5 * time.Second))
-		if _, e = raw.Write([]byte{'L'}); e == nil {
-			var r *secure.Result
-			r, e = secure.Dial(raw, c.id(), c.info(), d.Public)
-			if e == nil {
-				return r, nil
+		hosts := []string{c.Host}
+		for _, a := range goodHosts(c.Hosts) {
+			if a != c.Host {
+				hosts = append(hosts, a)
 			}
 		}
-		raw.Close()
-		return nil, e
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		type try struct {
+			r *secure.Result
+			e error
+		}
+		tries := make(chan try, len(hosts))
+		for i, host := range hosts {
+			go func() {
+				// A head start for the address you gave, then the others in turn.
+				select {
+				case <-ctx.Done():
+					tries <- try{nil, ctx.Err()}
+					return
+				case <-time.After(time.Duration(i) * 350 * time.Millisecond):
+				}
+				r, e := dial(ctx, c, host, d.Public)
+				tries <- try{r, e}
+			}()
+		}
+		var first error
+		for n := range hosts {
+			t := <-tries
+			if t.e == nil {
+				cancel()
+				go func() {
+					for range len(hosts) - n - 1 {
+						if late := <-tries; late.r != nil {
+							late.r.Conn.Close()
+						}
+					}
+				}()
+				return t.r, nil
+			}
+			if first == nil {
+				first = t.e
+			}
+		}
+		return nil, first
 	}
 	return nil, errors.New("paused")
 }
+func dial(ctx context.Context, c config, host string, key []byte) (*secure.Result, error) {
+	raw, e := dialer.DialContext(ctx, "tcp", host)
+	if e != nil {
+		return nil, e
+	}
+	stop := context.AfterFunc(ctx, func() { raw.Close() })
+	raw.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	if _, e = raw.Write([]byte{'L'}); e == nil {
+		var r *secure.Result
+		if r, e = secure.Dial(raw, c.id(), c.info(), key); e == nil {
+			if stop() {
+				return r, nil
+			}
+			e = ctx.Err()
+		}
+	}
+	raw.Close()
+	return nil, e
+}
 
 type link struct {
-	id    string
-	conn  *secure.Conn
-	queue chan []byte
-	done  chan struct{}
+	id     string
+	conn   *secure.Conn
+	queue  chan []byte
+	done   chan struct{}
+	shelf  *shelfPeer
+	recent bool // takes what it missed; set under the hub's lock
 }
 
 func (l *link) write() {
@@ -125,9 +183,19 @@ func (l *link) write() {
 	}
 }
 func (h *hub) session(ctx context.Context, r *secure.Result, host string) {
-	l := &link{r.RemoteID, r.Conn, make(chan []byte, 1), make(chan struct{})}
+	l := &link{id: r.RemoteID, conn: r.Conn, queue: make(chan []byte, 1), done: make(chan struct{})}
+	l.shelf = newShelfPeer(h, l)
 	defer l.conn.Close()
 	h.mu.Lock()
+	known := h.cfg.Devices[l.id].Public != nil
+	h.mu.Unlock()
+	if !known {
+		h.reload() // paired a moment ago by another process
+	}
+	h.mu.Lock()
+	if !known {
+		h.meet(l.id)
+	}
 	if ctx.Err() != nil || !h.cfg.active(l.id) || h.cfg.Host != host {
 		h.mu.Unlock()
 		return
@@ -137,28 +205,56 @@ func (h *hub) session(ctx context.Context, r *secure.Result, host string) {
 	}
 	h.links[l.id] = l
 	h.mu.Unlock()
+	h.poke()
+	h.stir()
 	defer func() {
 		close(l.done)
+		if h.shelf != nil {
+			h.shelf.left(l.shelf)
+		}
 		h.mu.Lock()
 		if h.links[l.id] == l {
 			delete(h.links, l.id)
 		}
 		h.mu.Unlock()
+		h.poke()
+		h.stir()
 	}()
 	go l.write()
+	go l.shelf.run()
 	for {
 		l.conn.SetReadDeadline(time.Now().Add(35 * time.Second))
 		env, e := wire.ReadFrame(l.conn)
 		if e != nil || env.Version != 2 {
 			return
 		}
-		if env.Kind == wire.Hello {
+		if env.Kind == wire.Hello || env.Kind == wire.Shelf {
+			if !l.shelf.handle(env) {
+				return
+			}
+			if env.Kind == wire.Hello && env.Recent {
+				h.mu.Lock()
+				first := !l.recent
+				l.recent = true
+				h.mu.Unlock()
+				if first {
+					go h.catchUp(l)
+				}
+			}
+			continue
+		}
+		if env.Kind == wire.History {
+			now := time.Now()
+			for i, c := range env.Clips {
+				env.Clips[i] = onThisClock(c, env.SentAt, now)
+			}
+			h.caughtUp(l, env.Clips)
 			continue
 		}
 		if env.Kind != wire.ClipMsg || env.Clip == nil || !validClip(*env.Clip) {
 			return
 		}
-		h.route(l, *env.Clip)
+		h.route(l, onThisClock(*env.Clip, env.SentAt, time.Now()))
 	}
 }
 func (h *hub) listen(ctx context.Context, ln net.Listener) error {
@@ -176,12 +272,20 @@ func (h *hub) listen(ctx context.Context, ln net.Listener) error {
 		}
 		go func() {
 			defer raw.Close()
-			r, e := h.store.accept(raw)
+			r, e := h.store.accept(raw, h.justPaired)
 			<-slots
 			if e == nil && r != nil {
 				h.session(ctx, r, "")
 			}
 		}()
+	}
+}
+func (h *hub) justPaired(r *secure.Result) {
+	h.mu.Lock()
+	h.meet(r.RemoteID)
+	h.mu.Unlock()
+	if h.paired != nil {
+		h.paired(r.RemoteID, r.Remote.Name, "computer")
 	}
 }
 func (h *hub) client(ctx context.Context) {
@@ -201,7 +305,7 @@ func (h *hub) client(ctx context.Context) {
 		case <-h.changed:
 			delay = 250 * time.Millisecond
 		case <-time.After(delay):
-			delay = min(5*time.Second, delay*2)
+			delay = min(h.maxDelay, delay*2)
 		}
 	}
 }

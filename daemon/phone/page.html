@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f3f0ea" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ClipSync">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="referrer" content="no-referrer">
+<title>ClipSync</title>
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="/apple-touch-icon.png">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f3f0ea; --card: #ffffff; --ink: #1b1a18; --sub: #6c675e; --line: #e4dfd5;
+  --well: #f7f4ee; --accent: #2456e6; --on-accent: #ffffff; --ok: #1b7a46; --bad: #b3261e; --warn: #a15c07;
+  --shadow: 0 1px 0 rgba(30,25,15,.04), 0 10px 30px -14px rgba(30,25,15,.18);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111214; --card: #1b1c1f; --ink: #f2f0ec; --sub: #a09b92; --line: #2b2c30;
+    --well: #141517; --accent: #7aa2ff; --on-accent: #0b1020; --ok: #5fd08d; --bad: #ff8a80; --warn: #f0b45a;
+    --shadow: 0 0 0 1px rgba(255,255,255,.02), 0 14px 34px -16px rgba(0,0,0,.7);
+  }
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; min-height: 100vh; min-height: 100dvh; color: var(--ink); background: var(--bg);
+  font: 17px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif;
+  padding: max(20px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+main { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+[hidden] { display: none !important; }
+header { padding: 6px 4px 4px; }
+.brand { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--sub); font-weight: 600; }
+h1 { margin: 2px 0 8px; font-size: 30px; line-height: 1.1; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.chip { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px 0 10px; border-radius: 99px; background: var(--card); border: 1px solid var(--line); font-size: 15px; font-weight: 500; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); }
+.chip[data-s="on"] .dot { background: var(--ok); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 22%, transparent); }
+.chip[data-s="off"] .dot { background: var(--bad); }
+.aside { margin: 8px 4px 0; color: var(--sub); font-size: 15px; }
+section.card { background: var(--card); border-radius: 24px; padding: 18px; box-shadow: var(--shadow); border: 1px solid var(--line); }
+h2 { margin: 0 0 12px; font-size: 20px; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.view { background: var(--well); border: 1px solid var(--line); border-radius: 16px; padding: 14px; min-height: 84px; max-height: 38vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 18px; -webkit-user-select: text; user-select: text; }
+.view.empty { color: var(--sub); font-size: 16px; display: flex; align-items: center; }
+.view.pic { padding: 8px; display: flex; justify-content: center; max-height: none; }
+.view.pic img { display: block; max-width: 100%; max-height: 52vh; border-radius: 10px; -webkit-touch-callout: default; -webkit-user-select: auto; user-select: auto; }
+.btn { appearance: none; -webkit-appearance: none; display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 58px; margin-top: 12px; padding: 0 18px; border: 0; border-radius: 18px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: 19px; font-weight: 650; letter-spacing: -.005em; cursor: pointer; touch-action: manipulation; transition: transform .12s ease, opacity .2s ease, background-color .2s ease; }
+.btn:active { transform: scale(.985); }
+.btn[disabled] { opacity: .45; }
+.btn.quiet { background: var(--well); color: var(--ink); border: 1px solid var(--line); }
+.btn.done { background: var(--ok); color: var(--card); }
+.btn svg { width: 22px; height: 22px; flex: none; }
+.hint { margin: 10px 2px 0; color: var(--sub); font-size: 15px; }
+textarea.box { display: block; width: 100%; min-height: 112px; padding: 14px; resize: none; border: 1.5px dashed color-mix(in srgb, var(--accent) 55%, var(--line)); border-radius: 16px; background: var(--well); color: var(--ink); font: inherit; font-size: 18px; outline: none; -webkit-appearance: none; appearance: none; }
+textarea.box:focus { border-style: solid; border-color: var(--accent); }
+textarea.box::placeholder { color: var(--sub); }
+.note { display: flex; gap: 8px; align-items: flex-start; margin: 12px 2px 0; font-size: 16px; font-weight: 500; }
+.note svg { width: 20px; height: 20px; flex: none; margin-top: 1px; }
+.note.ok { color: var(--ok); } .note.bad { color: var(--bad); } .note.wait { color: var(--sub); }
+.banner { border-radius: 18px; padding: 14px 16px; background: color-mix(in srgb, var(--bad) 12%, var(--card)); border: 1px solid color-mix(in srgb, var(--bad) 35%, var(--line)); font-size: 16px; }
+.banner b { display: block; font-size: 17px; margin-bottom: 2px; }
+.gone { text-align: center; padding: 56px 12px; }
+.gone h1 { font-size: 26px; } .gone p { color: var(--sub); max-width: 30ch; margin: 8px auto 0; }
+.clipbuf { position: fixed; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; font-size: 16px; padding: 0; border: 0; pointer-events: none; }
+.files { list-style: none; margin: 0; padding: 0; }
+.files li { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--line); }
+.files li:last-child { border-bottom: 0; }
+.get { appearance: none; -webkit-appearance: none; flex: 1; min-width: 0; min-height: 60px; display: block; padding: 8px 2px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
+.get[disabled] { cursor: default; }
+.get b { display: block; font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.get span { display: block; color: var(--sub); font-size: 15px; font-variant-numeric: tabular-nums; }
+.get .bar { height: 4px; margin-top: 6px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.get .bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 4px; transition: width .2s ease; }
+.off { appearance: none; -webkit-appearance: none; width: 44px; height: 44px; flex: none; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: var(--sub); cursor: pointer; touch-action: manipulation; }
+.off svg { width: 20px; height: 20px; }
+.get:focus-visible, .off:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; border-radius: 12px; }
+.note button { appearance: none; -webkit-appearance: none; min-height: 32px; margin: -5px 0 -5px 4px; padding: 0 8px; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 650; cursor: pointer; }
+.foot { margin: 4px 6px 0; color: var(--sub); font-size: 15px; }
+.foot a { color: var(--accent); font-weight: 600; }
+input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.btn:focus-visible, .box:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .btn { transition: none; } .btn:active { transform: none; } }
+</style>
+</head>
+<body>
+<main id="app" hidden>
+  <header>
+    <div class="brand">ClipSync</div>
+    <h1 id="name">Your computer</h1>
+    <span class="chip" id="chip" data-s="wait" role="status"><span class="dot"></span><span id="chipText">Connecting…</span></span>
+    <p class="aside" id="aside" hidden></p>
+  </header>
+
+  <div class="banner" id="banner" role="alert" hidden><b id="bannerTitle"></b><span id="bannerText"></span></div>
+
+  <section class="card" aria-labelledby="fromTitle">
+    <h2 id="fromTitle">From your computer</h2>
+    <div class="view empty" id="view">Nothing yet. Copy something on your computer and it shows up here.</div>
+    <button class="btn" id="copy" type="button" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="3"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+      <span id="copyText">Copy</span>
+    </button>
+    <p class="hint" id="picHint" hidden>Press and hold the picture to copy or save it.</p>
+    <p class="note" id="fromNote" role="status" hidden></p>
+  </section>
+
+  <section class="card" aria-labelledby="toTitle">
+    <h2 id="toTitle">Send to your computer</h2>
+    <textarea class="box" id="box" rows="3" placeholder="Tap here, then choose Paste" aria-label="Text to send" autocapitalize="sentences" enterkeyhint="send"></textarea>
+    <button class="btn" id="send" type="button" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+      Send
+    </button>
+    <label class="btn quiet" id="photoBtn" for="photo" role="button" tabindex="0">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="11" r="1.8"/><path d="m21 16-5-5-8 8"/></svg>
+      Send a photo
+    </label>
+    <input type="file" id="photo" accept="image/*" tabindex="-1">
+    <p class="note" id="sendNote" role="status" hidden></p>
+  </section>
+
+  <section class="card" id="shelf" aria-labelledby="shelfTitle" hidden>
+    <h2 id="shelfTitle">Shelf</h2>
+    <p class="hint" id="shelfEmpty">Files you put here show up on all your devices.</p>
+    <ul class="files" id="files"></ul>
+    <label class="btn quiet" id="addBtn" for="add" role="button" tabindex="0">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      Add files
+    </label>
+    <input type="file" id="add" multiple tabindex="-1">
+    <p class="note" id="shelfNote" role="status" hidden></p>
+  </section>
+
+  <p class="foot" id="away" hidden>This page works on your Wi-Fi. With Tailscale on this phone it works anywhere: <a id="awayLink">open it that way</a> and add that one to your home screen.</p>
+</main>
+
+<main class="gone" id="gone" hidden>
+  <h1 id="goneTitle">This link no longer works</h1>
+  <p id="goneText">On your computer, ask ClipSync for a new phone link, then open it here.</p>
+</main>
+
+<script>
+/*CIPHER*/
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const te = new TextEncoder(), td = new TextDecoder();
+const MAX_PNG = 8 * 1024 * 1024 - 96 * 1024, MAX_PIXELS = 8e6;
+const ICON_OK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+const ICON_BAD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>';
+
+// ---- the link: #<phone id>.<key>, kept in the address so a Home Screen icon keeps working
+const b64u = {
+  dec(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); const r = atob(s + '==='.slice((s.length + 3) % 4)); const o = new Uint8Array(r.length); for (let i = 0; i < r.length; i++) o[i] = r.charCodeAt(i); return o; },
+  enc(b) { let s = ''; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); },
+};
+function readLink() {
+  const fromHash = /^#([0-9a-f]{32})\.([A-Za-z0-9_-]{43})$/.exec(location.hash);
+  let raw = fromHash ? fromHash[0].slice(1) : null;
+  try { if (raw) localStorage.setItem('clipsync-link', raw); else raw = localStorage.getItem('clipsync-link'); } catch (e) {}
+  const m = raw && /^([0-9a-f]{32})\.([A-Za-z0-9_-]{43})$/.exec(raw);
+  if (!m) return null;
+  try { const key = b64u.dec(m[2]); return key.length === 32 ? { id: m[1], key } : null; } catch (e) { return null; }
+}
+const link = readLink();
+
+// ---- sealed requests
+class Fail extends Error { constructor(code) { super('http ' + code); this.code = code; } }
+const st = { name: 'your computer', s: null, n: 0, since: '', online: false, linked: true, shelf: 0 };
+function seal(op, header, payload) {
+  const h = te.encode(JSON.stringify(header)), plain = new Uint8Array(4 + h.length + payload.length);
+  new DataView(plain.buffer).setUint32(0, h.length);
+  plain.set(h, 4); plain.set(payload, 4 + h.length);
+  const nonce = crypto.getRandomValues(new Uint8Array(24));
+  const ct = xchacha20poly1305(link.key, nonce, te.encode('clipsync-phone/1 request ' + link.id + ' ' + op)).encrypt(plain);
+  const out = new Uint8Array(24 + ct.length); out.set(nonce); out.set(ct, 24);
+  return out;
+}
+function open(op, buf) {
+  const b = new Uint8Array(buf);
+  const plain = xchacha20poly1305(link.key, b.subarray(0, 24), te.encode('clipsync-phone/1 response ' + link.id + ' ' + op)).decrypt(b.subarray(24));
+  const n = new DataView(plain.buffer, plain.byteOffset).getUint32(0);
+  return { head: JSON.parse(td.decode(plain.subarray(4, 4 + n))), body: plain.subarray(4 + n) };
+}
+async function post(op, header, payload, ms, signal) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms);
+  if (signal) signal.addEventListener('abort', () => ctl.abort());
+  try {
+    const res = await fetch('/p/' + link.id + '/' + op, { method: 'POST', body: seal(op, header, payload), headers: { 'Content-Type': 'application/octet-stream' }, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: ctl.signal });
+    if (!res.ok) throw new Fail(res.status);
+    return await res.arrayBuffer();
+  } finally { clearTimeout(timer); }
+}
+async function hello() {
+  const r = crypto.getRandomValues(new Uint8Array(16)), rs = b64u.enc(r);
+  const { head, body } = open('hello', await post('hello', { op: 'hello', r: rs }, new Uint8Array(0), 15000));
+  if (head.r !== rs) throw new Fail(401);
+  st.s = head.s; st.n = 0;
+  return { head, body };
+}
+// call: one sealed request in a session; a lapsed session is replaced once, quietly.
+async function call(op, header, payload, ms, signal) {
+  for (let again = 0; ; again++) {
+    if (!st.s) await hello().then(r => apply(r.head, r.body));
+    const n = ++st.n, s = st.s;
+    try {
+      const { head, body } = open(op, await post(op, Object.assign({ op, s, n }, header), payload || new Uint8Array(0), ms, signal));
+      if (head.s !== s || head.n !== n) throw new Fail(401);
+      return { head, body };
+    } catch (e) {
+      if (e instanceof Fail && e.code === 409 && again === 0) { st.s = null; continue; }
+      throw e;
+    }
+  }
+}
+
+// ---- the page
+let clip = null, imgURL = null, gen = 0, ctl = null, retry = 1500, copyTimer = 0;
+function show(el, on) { el.hidden = !on; }
+function note(el, kind, text) {
+  el.className = 'note ' + kind; el.innerHTML = kind === 'ok' ? ICON_OK : kind === 'bad' ? ICON_BAD : '';
+  const t = document.createElement('span'); t.textContent = text; el.appendChild(t); show(el, !!text);
+}
+function chip(state, text) { $('chip').dataset.s = state; $('chipText').textContent = text; }
+function banner(title, text) { $('bannerTitle').textContent = title || ''; $('bannerText').textContent = text || ''; show($('banner'), !!title); }
+function gone(title, text) { $('goneTitle').textContent = title; $('goneText').textContent = text; show($('app'), false); show($('gone'), true); gen++; if (ctl) ctl.abort(); }
+function apply(head, body) {
+  if (head.name) { st.name = head.name; $('name').textContent = head.name; $('fromTitle').textContent = 'From ' + head.name; $('toTitle').textContent = 'Send to ' + head.name; }
+  if ('linked' in head) { st.linked = head.linked; const a = $('aside'); a.textContent = head.linked ? '' : 'Not connected to your other computers right now. Copies still reach this one.'; show(a, !head.linked); }
+  if (head.sync === false) banner('Sharing is paused', 'Turn it back on in ClipSync on your computer.'); else banner('', '');
+  if (head.clip) { clip = head.clip; st.since = head.clip.id; showClip(head.clip, body); }
+  if ('files' in head) show($('shelf'), head.files);
+  if (head.shelf) { st.shelf = head.shelf.v; showShelf(head.shelf.items); }
+  const away = head.away && head.away !== location.origin && !/\.ts\.net$/.test(location.hostname);
+  if (away) $('awayLink').href = head.away + '/#' + link.id + '.' + b64u.enc(link.key);
+  show($('away'), !!away);
+  show($('app'), true); show($('gone'), false);
+  setOnline(true);
+}
+function setOnline(on) { st.online = on; if (on) { retry = 1500; chip('on', 'Connected'); } else chip('off', 'Not connected'); }
+function showClip(c, body) {
+  const v = $('view'); v.className = 'view'; v.textContent = '';
+  if (imgURL) { URL.revokeObjectURL(imgURL); imgURL = null; }
+  note($('fromNote'), 'wait', '');
+  const copy = $('copy'); copy.classList.remove('done'); $('copyText').textContent = 'Copy';
+  if (c.kind === 'image') {
+    imgURL = URL.createObjectURL(new Blob([body.slice()], { type: 'image/png' }));
+    const img = new Image(); img.src = imgURL; img.alt = 'Picture copied on ' + st.name;
+    v.classList.add('pic'); v.appendChild(img);
+    show(copy, false); show($('picHint'), true);
+  } else {
+    v.textContent = td.decode(body); v.dataset.text = v.textContent;
+    show(copy, true); show($('picHint'), false);
+  }
+}
+function copyText(text) {
+  // Must run inside the tap. Phones differ, so try the three usual ways in turn:
+  // a read-only box (no keyboard), a plain box, then a box inside a text range (older iOS).
+  const tries = [
+    ta => { ta.readOnly = true; ta.select(); },
+    ta => { ta.focus(); ta.select(); },
+    ta => {
+      ta.contentEditable = 'true'; ta.readOnly = false;
+      const range = document.createRange(); range.selectNodeContents(ta);
+      const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
+    },
+  ];
+  for (const pick of tries) {
+    const ta = document.createElement('textarea');
+    ta.className = 'clipbuf'; ta.value = text;
+    document.body.appendChild(ta);
+    let ok = false;
+    try { pick(ta); ta.setSelectionRange(0, text.length); ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    getSelection().removeAllRanges(); ta.remove();
+    if (ok) return true;
+  }
+  return false;
+}
+function selectShown() {
+  const range = document.createRange(); range.selectNodeContents($('view'));
+  const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
+}
+$('copy').addEventListener('click', () => {
+  const text = $('view').dataset.text || '';
+  if (copyText(text)) {
+    $('copy').classList.add('done'); $('copyText').textContent = 'Copied';
+    note($('fromNote'), 'ok', 'On this phone’s clipboard');
+    clearTimeout(copyTimer); copyTimer = setTimeout(() => { $('copy').classList.remove('done'); $('copyText').textContent = 'Copy'; }, 2500);
+  } else {
+    selectShown();
+    note($('fromNote'), 'wait', 'The text is selected. Tap it and choose Copy.');
+  }
+});
+
+// ---- updates: one long request, only while the page is showing
+async function loop() {
+  const mine = ++gen; if (ctl) ctl.abort();
+  ctl = new AbortController(); const signal = ctl.signal;
+  while (mine === gen && !document.hidden) {
+    try {
+      const { head, body } = await call('poll', { since: st.since, shelf: st.shelf }, null, 40000, signal);
+      if (mine !== gen) return;
+      apply(head, body);
+    } catch (e) {
+      if (mine !== gen || document.hidden) return;
+      if (e instanceof Fail && e.code === 401) return gone('This link no longer works', 'On your computer, ask ClipSync for a new phone link, then open it here.');
+      if (e instanceof Fail && e.code === 503) { setOnline(false); banner('Phones are off', 'Turn phones back on in ClipSync on your computer.'); }
+      else { setOnline(false); banner('Can’t reach ' + st.name, 'It may be asleep, or not on this Wi-Fi. This page keeps trying.'); }
+      st.s = null;
+      await new Promise(r => setTimeout(r, retry)); retry = Math.min(retry * 1.7, 12000);
+    }
+  }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) { gen++; if (ctl) ctl.abort(); } else loop(); });
+
+// ---- sending
+function explain(e) {
+  if (e instanceof Fail) {
+    if (e.code === 401) return 'This link no longer works. Ask ClipSync for a new one.';
+    if (e.code === 413) return 'That is too big to send.';
+    if (e.code === 415 || e.code === 422) return 'ClipSync can only send text and pictures.';
+    if (e.code === 423) return 'Sharing is paused on ' + st.name + '.';
+    if (e.code === 429) return 'Too many tries. Wait a minute.';
+    if (e.code === 410) return 'That file is not on ' + st.name + ' any more.';
+    if (e.code === 507) return 'The shelf is full. Take something off first.';
+    if (e.code === 503) return 'Phones are turned off in ClipSync.';
+  }
+  return 'Could not reach ' + st.name + '. It may be asleep, or not on this Wi-Fi.';
+}
+let sending = false;
+async function deliver(kind, payload) {
+  if (sending) return false; sending = true; $('send').disabled = true;
+  note($('sendNote'), 'wait', 'Sending…');
+  try {
+    await call('send', { kind }, payload, 60000);
+    note($('sendNote'), 'ok', 'On ' + st.name + '’s clipboard');
+    return true;
+  } catch (e) {
+    if (e instanceof Fail && e.code === 401) return gone('This link no longer works', 'On your computer, ask ClipSync for a new phone link, then open it here.'), false;
+    note($('sendNote'), 'bad', explain(e)); return false;
+  } finally { sending = false; $('send').disabled = false; }
+}
+const box = $('box'); let pasted = false;
+async function sendBox() {
+  const text = box.value; if (!text.trim()) return;
+  if (await deliver('text', te.encode(text))) { box.value = ''; show($('send'), false); }
+}
+box.addEventListener('paste', e => {
+  const files = e.clipboardData && e.clipboardData.files;
+  if (files && files.length && /^image\//.test(files[0].type)) { e.preventDefault(); sendPhoto(files[0]); return; }
+  pasted = true;
+});
+box.addEventListener('input', () => {
+  if (pasted) { pasted = false; sendBox(); return; }
+  show($('send'), !!box.value.trim()); note($('sendNote'), 'wait', '');
+});
+$('send').addEventListener('click', sendBox);
+
+async function toPNG(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    const w = img.naturalWidth, h = img.naturalHeight;
+    if (!w || !h) throw new Error('empty');
+    let scale = Math.min(1, Math.sqrt(MAX_PIXELS / (w * h)));
+    for (let i = 0; i < 8; i++, scale *= 0.75) {
+      const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(w * scale)); cv.height = Math.max(1, Math.round(h * scale));
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+      cv.width = cv.height = 1;
+      if (blob && blob.size <= MAX_PNG) return new Uint8Array(await blob.arrayBuffer());
+    }
+    throw new Fail(413);
+  } finally { URL.revokeObjectURL(url); }
+}
+async function sendPhoto(file) {
+  if (sending) return;
+  note($('sendNote'), 'wait', 'Getting the photo ready…');
+  let png;
+  try { png = await toPNG(file); }
+  catch (e) { note($('sendNote'), 'bad', e instanceof Fail ? 'That photo is too big to send.' : 'This phone could not open that photo.'); return; }
+  await deliver('image', png);
+}
+$('photo').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) sendPhoto(f); });
+$('photoBtn').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('photo').click(); } });
+
+// ---- the shelf: files every device sees
+const PIECE = 512 * 1024, MAX_FILE = 1024 ** 3, moving = new Map();
+const X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
+let shelf = [];
+function size(n) { const u = ['bytes', 'KB', 'MB', 'GB']; let i = 0; while (n >= 1000 && i < 3) { n /= 1000; i++; } return (i ? n.toFixed(n < 10 ? 1 : 0) : n) + ' ' + u[i]; }
+function showShelf(items) { if (items) shelf = items; const ul = $('files'); ul.textContent = ''; for (const it of shelf) ul.appendChild(row(it)); show($('shelfEmpty'), !shelf.length); }
+function row(it) {
+  const li = document.createElement('li'), get = document.createElement('button'), name = document.createElement('b'), sub = document.createElement('span');
+  const at = moving.get(it.id);
+  get.type = 'button'; get.className = 'get'; get.disabled = !it.here || at !== undefined;
+  name.textContent = it.name;
+  sub.textContent = at !== undefined ? 'Saving ' + size(at) + ' of ' + size(it.size) : it.here ? size(it.size) + ' · from ' + it.from + ' · tap to save' : 'On its way to ' + st.name;
+  get.append(name, sub);
+  if (at !== undefined) { const bar = document.createElement('div'), i = document.createElement('i'); bar.className = 'bar'; i.style.width = (it.size ? 100 * at / it.size : 100) + '%'; bar.appendChild(i); get.appendChild(bar); }
+  get.addEventListener('click', () => save(it));
+  const off = document.createElement('button'); off.type = 'button'; off.className = 'off'; off.innerHTML = X; off.setAttribute('aria-label', 'Take ' + it.name + ' off the shelf');
+  off.addEventListener('click', () => takeOff(it));
+  li.append(get, off); return li;
+}
+const saved = new Map();
+function hand(it, blob) {
+  const a = document.createElement('a'), url = URL.createObjectURL(blob);
+  a.href = url; a.download = it.name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  note($('shelfNote'), 'ok', it.name + ' is on this phone');
+}
+async function save(it) {
+  if (saved.has(it.id)) return hand(it, saved.get(it.id)); // tapped again: no need to fetch it twice
+  const parts = []; let at = 0;
+  moving.set(it.id, 0); showShelf(); note($('shelfNote'), 'wait', '');
+  try {
+    for (;;) {
+      const { head, body } = await steady(() => call('get', { id: it.id, offset: at }, null, 60000));
+      parts.push(new Blob([body.slice()])); at = head.got;
+      moving.set(it.id, at); showShelf();
+      if (head.done) break;
+    }
+    const blob = new Blob(parts, { type: 'application/octet-stream' });
+    saved.clear(); if (blob.size < 64 * 1024 * 1024) saved.set(it.id, blob);
+    hand(it, blob);
+  } catch (e) { note($('shelfNote'), 'bad', explain(e)); }
+  finally { moving.delete(it.id); showShelf(); }
+}
+// steady: a piece that fails is tried again, so a weak spot in the Wi-Fi doesn't start a file over.
+async function steady(go) {
+  for (let n = 0; ; n++) {
+    try { return await go(); }
+    catch (e) { if (n >= 5 || e instanceof Fail && e.code !== 500) throw e; await new Promise(r => setTimeout(r, 800 * (n + 1))); }
+  }
+}
+async function takeOff(it) {
+  try { await call('drop', { id: it.id }, null, 20000); } catch (e) { return note($('shelfNote'), 'bad', explain(e)); }
+  showShelf(shelf.filter(x => x.id !== it.id));
+  const el = $('shelfNote'); note(el, 'ok', 'Taken off everywhere');
+  const back = document.createElement('button'); back.type = 'button'; back.textContent = 'Undo';
+  back.addEventListener('click', async () => { back.disabled = true; try { await call('undo', { id: it.id }, null, 60000); note(el, 'ok', 'Put back'); } catch (e) { note(el, 'bad', explain(e)); } });
+  el.appendChild(back);
+}
+let adding = false;
+async function addFiles(files) {
+  if (adding || !files.length) return; adding = true;
+  $('add').disabled = true;
+  let n = 0;
+  try {
+    for (const f of files) {
+      if (f.size > MAX_FILE) { note($('shelfNote'), 'bad', f.name + ' is too big. Files can be up to 1 GB.'); return; }
+      const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+      for (let at = 0; ;) {
+        note($('shelfNote'), 'wait', 'Sending ' + f.name + (f.size > PIECE ? ' · ' + Math.floor(100 * at / f.size) + '%' : '') + (files.length > 1 ? ' (' + (n + 1) + ' of ' + files.length + ')' : ''));
+        const piece = new Uint8Array(await f.slice(at, at + PIECE).arrayBuffer());
+        const { head } = await steady(() => call('put', { id, name: f.name, size: f.size, offset: at }, piece, 120000));
+        if (head.done) break;
+        at = head.got || 0;
+      }
+      n++;
+    }
+    note($('shelfNote'), 'ok', n === 1 ? files[0].name + ' is on the shelf' : n + ' files are on the shelf');
+  } catch (e) { note($('shelfNote'), 'bad', e instanceof Fail && e.code === 423 ? 'Files are turned off for this phone on ' + st.name + '.' : explain(e)); }
+  finally { adding = false; $('add').disabled = false; }
+}
+$('add').addEventListener('change', e => { const f = Array.from(e.target.files); e.target.value = ''; addFiles(f); });
+$('addBtn').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('add').click(); } });
+
+// ---- start
+(async function start() {
+  if (!link) return gone('Open the link from your computer', 'On your computer, ask ClipSync for a phone link, then scan its code with this phone.');
+  chip('wait', 'Connecting…'); show($('app'), true);
+  try { const r = await hello(); apply(r.head, r.body); }
+  catch (e) {
+    if (e instanceof Fail && e.code === 401) return gone('This link no longer works', 'On your computer, ask ClipSync for a new phone link, then open it here.');
+    setOnline(false); banner(e instanceof Fail && e.code === 503 ? 'Phones are off' : 'Can’t reach your computer', e instanceof Fail && e.code === 503 ? 'Turn phones back on in ClipSync on your computer.' : 'It may be asleep, or not on this Wi-Fi. This page keeps trying.');
+  }
+  if (!document.hidden) loop();
+})();
+})();
+</script>
+</body>
+</html>
