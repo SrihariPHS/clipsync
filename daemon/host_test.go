@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"io"
+	"math/rand/v2"
 	"net"
 	"os"
 	"path/filepath"
@@ -83,11 +84,19 @@ func list(m map[string]any, key string) (out []map[string]any) {
 	}
 	return
 }
+
+// Below the ports a system gives to outgoing connections, or another test's could take it before it is used.
 func freePort(t *testing.T) int {
-	ln, e := net.Listen("tcp", "127.0.0.1:0")
-	must(t, e)
-	defer ln.Close()
-	return ln.Addr().(*net.TCPAddr).Port
+	t.Helper()
+	for range 50 {
+		port := 20000 + rand.IntN(12000)
+		if ln, e := net.Listen("tcp", ":"+strconv.Itoa(port)); e == nil {
+			ln.Close()
+			return port
+		}
+	}
+	t.Fatal("no free port")
+	return 0
 }
 func linked(m map[string]any) bool {
 	d := list(m, "devices")
