@@ -5,15 +5,22 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+# A newer push to a pull request replaces the run before it. Every push to main is checked.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
+  # Intel Macs, because the wait for an Apple silicon one is long and sometimes ends in none at all.
   test:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build
-        run: swift build
-
+      # Builds everything, the app included.
       - name: Test
         run: swift test
 
@@ -23,11 +30,19 @@ jobs:
       - name: Loopback self-test
         run: build/ClipSync.app/Contents/MacOS/ClipSync --self-test
 
+  # Most Macs are Apple silicon, so it is compiled for them too. An Intel Mac can do that, but can't run it.
+  apple-silicon:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift build -c release --arch arm64
+      - run: file "$(swift build -c release --arch arm64 --show-bin-path)/ClipSync" | grep arm64
+
   daemon:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-latest, windows-latest]
+        os: [macos-15-intel, ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
