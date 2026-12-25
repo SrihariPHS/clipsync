@@ -14,5 +14,6 @@ let package = Package(
         .target(name: "ClipSyncCore"),
         .executableTarget(name: "ClipSync", dependencies: ["ClipSyncCore"]),
         .testTarget(name: "ClipSyncCoreTests", dependencies: ["ClipSyncCore"]),
+        .testTarget(name: "ClipSyncTests", dependencies: ["ClipSync", "ClipSyncCore"]),
     ]
 )

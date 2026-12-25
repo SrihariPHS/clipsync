@@ -4,7 +4,7 @@ import ClipSyncCore
 /// Watches the general pasteboard. Local copies become `Clip` values; applying
 /// a received clip writes to the pasteboard without echoing it back out.
 final class ClipboardMonitor {
-    private let pasteboard = NSPasteboard.general
+    private let pasteboard: NSPasteboard
     private let identity: PeerIdentity
     private let onClip: (Clip) -> Void
 
@@ -15,7 +15,8 @@ final class ClipboardMonitor {
     private let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
     private let transientType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
 
-    init(identity: PeerIdentity, onClip: @escaping (Clip) -> Void) {
+    init(identity: PeerIdentity, pasteboard: NSPasteboard = .general, onClip: @escaping (Clip) -> Void) {
+        self.pasteboard = pasteboard
         self.identity = identity
         self.onClip = onClip
         self.lastChangeCount = pasteboard.changeCount
@@ -40,16 +41,17 @@ final class ClipboardMonitor {
 
     @discardableResult
     func apply(_ clip: Clip) -> Bool {
-        pasteboard.clearContents()
-
+        // Only a copy that can be used may replace what is there.
         let success: Bool
         switch clip.kind {
         case .text:
+            pasteboard.clearContents()
             success = pasteboard.setString(clip.text ?? "", forType: .string)
         case .image:
             guard let data = clip.imageData, let image = NSImage(data: data) else {
                 return false
             }
+            pasteboard.clearContents()
             success = pasteboard.writeObjects([image])
         }
 
