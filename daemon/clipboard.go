@@ -49,35 +49,43 @@ func (h *hub) clipboard(ctx context.Context) error {
 	if e := cb.Init(); e != nil {
 		return e
 	}
-	events := changes(ctx)
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case c := <-h.apply:
-				if e := publish(ctx, c); e != nil {
-					fmt.Fprintln(os.Stderr, "Could not update clipboard:", e)
-				}
-			case _, ok := <-events:
-				if !ok {
-					return
-				}
-				h.mu.Lock()
-				enabled := h.cfg.Enabled && len(h.links) > 0
-				h.mu.Unlock()
-				if !enabled {
-					continue
-				}
-				before := sequence()
-				c, ok := localCopy(ctx)
-				if ok && before == sequence() {
-					h.route(nil, c)
-				}
+	go h.follow(ctx, changes, publish)
+	return nil
+}
+
+// Passes copies both ways until ctx ends.
+func (h *hub) follow(ctx context.Context, watch func(context.Context) <-chan struct{}, publish func(context.Context, wire.Clip) error) {
+	events := watch(ctx)
+	var again <-chan time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case c := <-h.apply:
+			if e := publish(ctx, c); e != nil {
+				fmt.Fprintln(os.Stderr, "Could not update clipboard:", e)
+			}
+		case <-again:
+			events = watch(ctx)
+		case _, ok := <-events:
+			if !ok {
+				// The desktop dropped the watcher, not the clipboard: keep applying copies and watch again.
+				events, again = nil, time.After(time.Second)
+				continue
+			}
+			h.mu.Lock()
+			enabled := h.cfg.Enabled && len(h.links) > 0
+			h.mu.Unlock()
+			if !enabled {
+				continue
+			}
+			before := sequence()
+			c, ok := localCopy(ctx)
+			if ok && before == sequence() {
+				h.route(nil, c)
 			}
 		}
-	}()
-	return nil
+	}
 }
 func poll(ctx context.Context) <-chan struct{} {
 	out := make(chan struct{}, 1)
