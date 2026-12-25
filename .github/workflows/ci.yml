@@ -30,6 +30,14 @@ jobs:
       - name: Loopback self-test
         run: build/ClipSync.app/Contents/MacOS/ClipSync --self-test
 
+  # Most Macs are Apple silicon, so it is compiled for them too. An Intel Mac can do that, but can't run it.
+  apple-silicon:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift build -c release --arch arm64
+      - run: file "$(swift build -c release --arch arm64 --show-bin-path)/ClipSync" | grep arm64
+
   daemon:
     strategy:
       fail-fast: false
